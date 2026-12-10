@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成長指数「買い増し黄金ルール」ダッシュボード</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1a1d21; --muted: #5b6470;
+    --border: #dde1e7; --accent: #175cd3;
+    --buy: #b42318; --buy-bg: #fef3f2;
+    --tp: #93370d; --tp-bg: #fff6ed;
+    --warn: #b54708; --warn-bg: #fffaeb;
+    --wait: #475467; --wait-bg: #f2f4f7;
+    --ok: #027a48;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121417; --card: #1c1f24; --text: #e8eaed; --muted: #9aa3af;
+      --border: #2e333b; --accent: #6ea8fe;
+      --buy: #ff8a80; --buy-bg: #3a1d1a;
+      --tp: #ffb37a; --tp-bg: #38251a;
+      --warn: #ffd479; --warn-bg: #38301a;
+      --wait: #b6bfcb; --wait-bg: #262b33;
+      --ok: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans",
+      "Noto Sans JP", sans-serif;
+    line-height: 1.55; font-size: 15px;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 16px 12px 48px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px; margin: 10px 0;
+  }
+  .conclusion {
+    font-size: 17px; font-weight: 700; padding: 14px;
+    border-radius: 12px; background: var(--card);
+    border: 2px solid var(--accent); margin: 12px 0;
+  }
+  .stale-banner {
+    background: var(--warn-bg); color: var(--warn);
+    border: 1px solid var(--warn); border-radius: 12px;
+    padding: 12px 14px; margin: 10px 0; font-weight: 700;
+  }
+  .error-banner {
+    background: var(--buy-bg); color: var(--buy);
+    border: 1px solid var(--buy); border-radius: 12px;
+    padding: 12px 14px; margin: 10px 0; font-weight: 700;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-weight: 700; font-size: 13px; padding: 3px 10px;
+    border-radius: 999px; border: 1.5px solid currentColor;
+  }
+  .badge svg { width: 12px; height: 12px; flex: none; }
+  .badge-buy_alert { color: var(--buy); background: var(--buy-bg); }
+  .badge-take_profit { color: var(--tp); background: var(--tp-bg); }
+  .badge-warn { color: var(--warn); background: var(--warn-bg); }
+  .badge-wait { color: var(--wait); background: var(--wait-bg); }
+  .card-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    justify-content: space-between;
+  }
+  .asset-name { font-size: 18px; font-weight: 700; }
+  .big-value { font-size: 26px; font-weight: 800; }
+  .dd-negative { color: var(--buy); font-weight: 800; }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px 16px; margin: 10px 0;
+  }
+  .grid .label { color: var(--muted); font-size: 12px; }
+  .grid .value { font-weight: 700; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td {
+    border-bottom: 1px solid var(--border); padding: 6px 8px;
+    text-align: right; white-space: nowrap;
+  }
+  th:first-child, td:first-child { text-align: left; }
+  .table-wrap { overflow-x: auto; }
+  .tranche { border-top: 1px solid var(--border); padding: 8px 0; }
+  .tranche:first-of-type { border-top: none; }
+  .fired { color: var(--buy); font-weight: 800; }
+  .not-fired { color: var(--muted); font-weight: 700; }
+  button {
+    font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 8px;
+    border: 1.5px solid var(--accent); color: var(--accent);
+    background: transparent; cursor: pointer;
+  }
+  details { margin: 8px 0; }
+  summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  .note { font-size: 13px; color: var(--muted); }
+  .flag { color: var(--warn); font-size: 13px; font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>成長指数「買い増し黄金ルール」ダッシュボード</h1>
+  <p class="muted">NASDAQ100／S&amp;P500／オールカントリー／TOPIX への買い増し
+    （余剰資金の段階投入）の状態表示。条件の点灯と実際の売買実行は分離しており、
+    売買推奨は行いません。最終判断は本人が行ってください。</p>
+  <p>
+    <button id="refresh-btn" type="button">JSONを再取得（手動更新）</button>
+    <span class="muted" id="refresh-note"></span>
+  </p>
+  <div id="app"><p class="muted">読み込み中…</p></div>
+</main>
+
+<script>
+"use strict";
+
+// このページは保存済みJSON（config.json / data/dashboard.json /
+// data/verification.json）を読むだけ。Yahoo Financeへ直接アクセスしない。
+// PAT等の認証情報は保存しない。
+
+const ROUTE_LABELS = { drawdown: "下落率", vix: "VIX", rsi: "週足RSI" };
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+function fmtNum(v, digits) {
+  if (v == null || isNaN(v)) return "取得できませんでした";
+  return Number(v).toLocaleString("ja-JP", {
+    minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+function fmtPct(v, digits) {
+  if (v == null || isNaN(v)) return "—";
+  const d = digits == null ? 2 : digits;
+  return (v > 0 ? "+" : "") + Number(v).toFixed(d) + "%";
+}
+function fmtFrac(f) {
+  if (f == null) return "—";
+  if (Math.abs(f - 1 / 3) < 0.001) return "買い増し枠の1/3";
+  return "買い増し枠の" + Math.round(f * 100) + "%";
+}
+function badgeIcon(icon) {
+  const shapes = {
+    circle: '<circle cx="6" cy="6" r="5" fill="currentColor"/>',
+    triangle: '<path d="M6 1 L11 11 L1 11 Z" fill="currentColor"/>',
+    square: '<rect x="1.5" y="1.5" width="9" height="9" fill="currentColor"/>',
+    diamond: '<path d="M6 0.5 L11.5 6 L6 11.5 L0.5 6 Z" fill="currentColor"/>'
+  };
+  return '<svg viewBox="0 0 12 12" aria-hidden="true">' +
+    (shapes[icon] || shapes.square) + "</svg>";
+}
+function badgeHtml(badge) {
+  if (!badge) return "";
+  return '<span class="badge badge-' + esc(badge.key) + '">' +
+    badgeIcon(badge.icon) + esc(badge.label) + "</span>";
+}
+
+// 古いデータ判定（config.json の閾値を使う。scripts/common.py と同じロジック）
+function weekendAdjustedAgeHours(fetchedAt, now) {
+  if (now <= fetchedAt) return 0;
+  let total = (now - fetchedAt) / 1000;
+  let weekend = 0;
+  const day = new Date(fetchedAt); day.setHours(0, 0, 0, 0);
+  const endDay = new Date(now); endDay.setHours(0, 0, 0, 0);
+  while (day <= endDay) {
+    const dow = day.getDay();
+    if (dow === 0 || dow === 6) {
+      const dayStart = new Date(day);
+      const dayEnd = new Date(day); dayEnd.setDate(dayEnd.getDate() + 1);
+      const s = Math.max(dayStart, fetchedAt);
+      const e = Math.min(dayEnd, now);
+      if (e > s) weekend += (e - s) / 1000;
+    }
+    day.setDate(day.getDate() + 1);
+  }
+  return Math.max(0, (total - weekend) / 3600);
+}
+function staleStatus(fetchedAtIso, basisDate, cfg, now) {
+  const reasons = [];
+  let fetchedAgeH = null, basisAgeD = null;
+  if (fetchedAtIso) {
+    fetchedAgeH = weekendAdjustedAgeHours(new Date(fetchedAtIso), now);
+    if (fetchedAgeH >= cfg.stale.fetched_at_hours) {
+      reasons.push("取得日時が" + cfg.stale.fetched_at_hours + "時間以上前");
+    }
+  } else {
+    reasons.push("取得日時がありません");
+  }
+  if (basisDate) {
+    const basis = new Date(basisDate + "T00:00:00+09:00");
+    const today = new Date(now); today.setHours(0, 0, 0, 0);
+    basisAgeD = Math.round((today - basis) / 86400000);
+    if (basisAgeD >= cfg.stale.basis_calendar_days) {
+      reasons.push("基準日が" + cfg.stale.basis_calendar_days + "日以上前");
+    }
+  } else {
+    reasons.push("基準日がありません");
+  }
+  return { stale: reasons.length > 0, reasons: reasons,
+           fetchedAgeH: fetchedAgeH, basisAgeD: basisAgeD };
+}
+
+function conclusionText(dashboard) {
+  const assets = dashboard.assets.filter(a => a.current_value != null);
+  const parts = [];
+  const fired = assets.filter(a => a.any_fired)
+    .sort((x, y) => String(y.latest_fired_date)
+      .localeCompare(String(x.latest_fired_date)));
+  if (fired.length) {
+    const latest = fired[0];
+    const latestTranche = latest.tranches
+      .filter(t => t.fired)
+      .sort((x, y) => String(y.fired_date).localeCompare(String(x.fired_date)))[0];
+    let s = "買い増しアラート点灯中：" + latest.name + " " +
+      latestTranche.label + "（" + latestTranche.fired_date + "発動）";
+    const others = fired.slice(1).map(a => a.name);
+    if (others.length) s += "、ほか" + others.join("・") + "も今局面で段階到達あり";
+    parts.push(s);
+  }
+  const tp = assets.filter(a => a.take_profit && a.take_profit.active);
+  if (tp.length) {
+    parts.push("利確圏点灯中：" + tp.map(a => a.name).join("・") +
+      "（過熱＝新規買い増しの停止）");
+  }
+  if (!parts.length) {
+    let best = null;
+    for (const a of assets) {
+      if (a.next_additional_fall_pct != null &&
+          (!best || a.next_additional_fall_pct < best.pct)) {
+        best = { asset: a, pct: a.next_additional_fall_pct };
+      }
+    }
+    if (best) {
+      parts.push("買い増しアラート・利確圏の点灯なし。次の打に最も近いのは" +
+        best.asset.name + " " + best.asset.next_tranche_label +
+        "（あと" + best.pct.toFixed(2) + "%の下落で到達）");
+    } else {
+      parts.push("買い増しアラート・利確圏の点灯なし");
+    }
+  }
+  return parts.join("。") + "。";
+}
+
+function trancheHtml(t, asset, dashboard, cfg) {
+  const conds = ["下落率" + t.drawdown_pct + "%"];
+  if (t.vix_min != null) conds.push("またはVIX終値≥" + t.vix_min);
+  if (t.rsi_max != null) conds.push("または週足RSI≤" + t.rsi_max);
+  let status;
+  if (t.fired) {
+    const routeText = t.fired_routes.map(r => ROUTE_LABELS[r] || r).join("・");
+    status = '<span class="fired">発動済み</span> ' + esc(t.fired_date) +
+      "（" + esc(routeText) + "経路）";
+    const others = Object.keys(t.routes || {})
+      .filter(r => !t.fired_routes.includes(r))
+      .map(r => (ROUTE_LABELS[r] || r) + "経路も" + t.routes[r].date + "に到達");
+    if (others.length) status += '<div class="note">' + esc(others.join("、")) + "</div>";
+  } else {
+    const dists = [];
+    if (t.additional_fall_pct != null) {
+      dists.push("価格：あと" + t.additional_fall_pct.toFixed(2) +
+        "%の下落（目標価格 " + fmtNum(t.target_price, 2) + "）");
+    }
+    if (t.vix_min != null && dashboard.vix && dashboard.vix.value != null) {
+      const d = t.vix_min - dashboard.vix.value;
+      dists.push("VIX：あと" + d.toFixed(2) + "（現在" +
+        dashboard.vix.value.toFixed(2) + "／条件" + t.vix_min + "）");
+    }
+    if (t.rsi_max != null && asset.confirmed_rsi != null) {
+      dists.push("週足RSI（確定週）：現在" + asset.confirmed_rsi.toFixed(1) +
+        "／条件" + t.rsi_max + "以下");
+    }
+    status = '<span class="not-fired">未発動</span>' +
+      (dists.length ? '<div class="note">' + esc(dists.join("　")) + "</div>" : "");
+  }
+  return '<div class="tranche"><strong>' + esc(t.label) + "</strong>（" +
+    esc(conds.join(" ")) + "／" + esc(fmtFrac(t.fraction)) + "）<br>" +
+    status + "</div>";
+}
+
+function assetCardHtml(asset, dashboard, cfg, now) {
+  if (asset.current_value == null) {
+    return '<section class="card"><div class="card-head">' +
+      '<span class="asset-name">' + esc(asset.name) + "</span></div>" +
+      '<p class="flag">データを取得できませんでした（' +
+      esc(asset.data_status || "取得失敗") +
+      "）。判定は保留です。推測では補完しません。</p></section>";
+  }
+  const stale = staleStatus(asset.fetched_at, asset.basis_date, cfg, now);
+  const div = asset.bearish_divergence || {};
+  const tp = asset.take_profit || {};
+  let tpText;
+  if (tp.active) {
+    tpText = "点灯中（" + esc(tp.activated_date) + "点灯、RSI" +
+      cfg.take_profit.rsi_release + "未満で解除）";
+  } else if (tp.overheat_monitoring) {
+    tpText = "過熱監視中（" + esc(tp.overheat_start_date) + "にRSI" +
+      cfg.take_profit.rsi_overheat + "到達）";
+  } else {
+    tpText = "点灯なし" + (tp.released_date
+      ? "（直近解除 " + esc(tp.released_date) + "）" : "");
+  }
+  const flags = (asset.quality_flags || []).map(f =>
+    '<div class="flag">データ品質フラグ：' + esc(f) + "</div>").join("");
+  const staleNote = stale.stale
+    ? '<div class="flag">古いデータの可能性（' + esc(stale.reasons.join("、")) +
+      "）。判定は保留として読んでください。</div>"
+    : "";
+  const statusNote = asset.data_status !== "取得済み"
+    ? '<div class="flag">データ取得状態：' + esc(asset.data_status) + "</div>"
+    : "";
+  return '<section class="card">' +
+    '<div class="card-head"><span class="asset-name">' + esc(asset.name) +
+    ' <span class="muted">' + esc(asset.symbol) + "</span></span>" +
+    badgeHtml(asset.badge) + "</div>" +
+    '<div class="muted">' + esc(asset.series_type) + "</div>" +
+    '<div><span class="big-value">' + fmtNum(asset.current_value, 2) +
+    '</span> <span class="muted">' + esc(asset.currency) + "／基準日 " +
+    esc(asset.basis_date) + "</span></div>" +
+    '<div>史上最高値（調整後終値）からの下落率 ' +
+    '<span class="dd-negative">' + fmtPct(asset.drawdown_pct) + "</span>" +
+    '<span class="muted">（最高値 ' + fmtNum(asset.ath, 2) + "／" +
+    esc(asset.ath_date) + "、現エピソード開始 " +
+    esc(asset.episode_start_date) + "）</span></div>" +
+    '<div class="grid">' +
+    '<div><div class="label">確定週RSI（単純平均' + cfg.rsi.period_weeks +
+    '週）</div><div class="value">' +
+    (asset.confirmed_rsi != null ? asset.confirmed_rsi.toFixed(1) : "—") +
+    ' <span class="muted">' + esc(asset.confirmed_week_last_date || "") +
+    "週</span></div></div>" +
+    '<div><div class="label">暫定RSI（進行中の週）</div><div class="value">' +
+    (asset.has_provisional_week && asset.provisional_rsi != null
+      ? asset.provisional_rsi.toFixed(1) +
+        ' <span class="muted">' + esc(asset.provisional_week_last_date || "") +
+        "時点・発動判定には使わない</span>"
+      : '<span class="muted">進行中の週なし</span>') + "</div></div>" +
+    '<div><div class="label">弱気ダイバージェンス</div><div class="value">' +
+    (div.active ? "点灯中（判定日 " + esc(div.judged_date) + "）" : "点灯なし") +
+    "</div></div>" +
+    '<div><div class="label">利確圏アラート</div><div class="value">' +
+    tpText + "</div></div>" +
+    '<div><div class="label">データ取得日時</div><div class="value">' +
+    esc(asset.fetched_at || "取得できませんでした") + "</div></div>" +
+    '<div><div class="label">データ取得状態</div><div class="value">' +
+    esc(asset.data_status) + (stale.stale ? "（古い）" : "") + "</div></div>" +
+    "</div>" +
+    staleNote + statusNote + flags +
+    asset.tranches.map(t => trancheHtml(t, asset, dashboard, cfg)).join("") +
+    '<p class="note">' + esc(asset.note) + "</p>" +
+    "</section>";
+}
+
+function vixHtml(dashboard, cfg) {
+  const vix = dashboard.vix;
+  if (!vix || vix.value == null) {
+    return '<section class="card"><span class="asset-name">VIX</span>' +
+      '<p class="flag">VIXを取得できませんでした。VIX経路の判定は保留です。</p></section>';
+  }
+  const dists = [];
+  for (const a of cfg.assets) {
+    for (const t of a.tranches) {
+      if (t.vix_min != null) {
+        dists.push(a.name + " " + t.label + "条件" + t.vix_min +
+          "まであと" + (t.vix_min - vix.value).toFixed(2));
+      }
+    }
+  }
+  return '<section class="card"><div class="card-head">' +
+    '<span class="asset-name">VIX（恐怖指数）</span></div>' +
+    '<div><span class="big-value">' + vix.value.toFixed(2) + '</span> ' +
+    '<span class="muted">基準日 ' + esc(vix.basis_date) + "／取得 " +
+    esc(vix.fetched_at || "") + "／" + esc(vix.data_status) + "</span></div>" +
+    '<div class="note">' + esc(dists.join("　")) + "</div>" +
+    '<p class="note">' + esc(vix.note) + "</p></section>";
+}
+
+function verificationHtml(verification, signals, cfg) {
+  if (!verification) {
+    return "<h2>検証結果</h2><p class='flag'>" +
+      "検証結果（data/verification.json）を取得できませんでした。</p>";
+  }
+  const comp = verification.evidence_comparison || {};
+  const reproduced = comp.reproduced === true;
+  let html = "<h2>検証結果</h2>";
+  html += reproduced
+    ? '<p><strong>検証済み</strong>（エビデンス：' +
+      esc(verification.evidence.source) + "と突合し、許容差内で再現。" +
+      esc(comp.tolerance || "") + "）</p>"
+    : '<p class="flag">エビデンスを許容差内で再現できていないため、' +
+      "「検証済み」とは表示しません。差分は下の突合表を参照してください。</p>";
+
+  // 週足近似・全期間（エビデンス表と自前計算）
+  html += "<h3>週足近似・全期間（買い増し枠100の最終倍率、控除前／控除後）</h3>" +
+    '<div class="table-wrap"><table><tr><th>資産・期間（系列）</th>' +
+    "<th>A 一括</th><th>B 段階・保有</th><th>C 段階＋新高値利確</th>" +
+    "<th>D 段階＋ダイバージェンス利確</th><th>B最大DD</th><th>B期末現金</th>" +
+    "<th>B現金保有週</th></tr>";
+  for (const a of cfg.assets) {
+    const range = verification.data_ranges[a.id] || {};
+    const res = (verification.weekly[a.id] || {}).full || {};
+    const cell = m => res[m]
+      ? "×" + res[m].multiple.toFixed(2) + "（控除後 ×" +
+        res[m].multiple_after_cost.toFixed(2) + "）"
+      : "—";
+    html += "<tr><td>" + esc(a.name) + " " + esc(range.start_date || "") +
+      "〜（" + esc(a.series_type) + "）</td><td>" + cell("A") + "</td><td>" +
+      cell("B") + "</td><td>" + cell("C") + "</td><td>" + cell("D") +
+      "</td><td>" + (res.B ? res.B.max_dd_pct.toFixed(0) + "%" : "—") +
+      "</td><td>" + (res.B ? res.B.end_cash.toFixed(1) : "—") +
+      "</td><td>" + (res.B ? res.B.cash_period_ratio_pct.toFixed(0) + "%" : "—") +
+      "</td></tr>";
+  }
+  html += "</table></div>";
+  html += '<p class="note">' +
+    verification.evidence.notes.map(esc).join("<br>") + "</p>";
+
+  // 窓・アウトオブサンプル
+  html += "<h3>開始時期の窓（週足近似、B方式／A方式）</h3>" +
+    '<div class="table-wrap"><table><tr><th>資産</th><th>全期間</th>' +
+    "<th>2000年〜</th><th>2010年〜</th><th>2020年〜（アウトオブサンプル）</th></tr>";
+  for (const a of cfg.assets) {
+    const w = verification.weekly[a.id] || {};
+    const cell = key => w[key]
+      ? "B ×" + w[key].B.multiple.toFixed(2) + "／A ×" +
+        w[key].A.multiple.toFixed(2)
+      : "—";
+    html += "<tr><td>" + esc(a.name) + "</td><td>" + cell("full") +
+      "</td><td>" + cell("2000") + "</td><td>" + cell("2010") +
+      "</td><td>" + cell("2020_oos") + "</td></tr>";
+  }
+  html += "</table></div>" +
+    '<p class="note">窓で結論が変わる場合がある（NASDAQ100は1985年開始では' +
+    "一括が勝ち、2000年開始では段階買いが勝つ）。標本は薄い。</p>";
+
+  // 日次方式
+  html += "<h3>日次方式・全期間（シグナル当日終値、約定は翌取引日）</h3>" +
+    '<div class="table-wrap"><table><tr><th>資産</th><th>約定</th>' +
+    "<th>A</th><th>B</th><th>C</th><th>D</th><th>B最大DD</th></tr>";
+  for (const a of cfg.assets) {
+    const d = verification.daily[a.id] || {};
+    for (const exec of ["next_open", "next_close"]) {
+      const res = d[exec] || {};
+      const cell = m => res[m] ? "×" + res[m].multiple.toFixed(2) : "—";
+      html += "<tr><td>" + esc(a.name) + "</td><td>" +
+        (exec === "next_open" ? "翌日始値" : "翌日終値") + "</td><td>" +
+        cell("A") + "</td><td>" + cell("B") + "</td><td>" + cell("C") +
+        "</td><td>" + cell("D") + "</td><td>" +
+        (res.B ? res.B.max_dd_pct.toFixed(0) + "%" : "—") + "</td></tr>";
+    }
+  }
+  html += "</table></div>";
+
+  // 感度分析
+  html += "<h3>閾値感度（週足B・全期間）</h3>";
+  for (const a of cfg.assets) {
+    const s = verification.sensitivity[a.id] || {};
+    const parts = [];
+    if (s.drawdown_shift) {
+      parts.push("下落率閾値 -5pt/基準/+5pt：" +
+        ["-5", "0", "5"].map(k => s.drawdown_shift[k]
+          ? "×" + s.drawdown_shift[k].multiple.toFixed(2) : "—").join(" / "));
+    }
+    if (s.vix_shift && Object.keys(s.vix_shift).length) {
+      parts.push("VIX閾値 -5/基準/+5：" +
+        ["-5", "0", "5"].map(k => s.vix_shift[k]
+          ? "×" + s.vix_shift[k].multiple.toFixed(2) : "—").join(" / "));
+    }
+    if (s.rsi_threshold && Object.keys(s.rsi_threshold).length) {
+      parts.push("RSI閾値 28/32/36：" +
+        ["28", "32", "36"].map(k => s.rsi_threshold[k]
+          ? "×" + s.rsi_threshold[k].multiple.toFixed(2) : "—").join(" / "));
+    }
+    html += '<p class="note">' + esc(a.name) + "　" + esc(parts.join("　")) + "</p>";
+  }
+
+  // ウォークフォワード（年代別）
+  html += "<h3>ウォークフォワード（年代別窓、週足A/B）</h3>";
+  for (const a of cfg.assets) {
+    const wf = verification.walk_forward[a.id] || [];
+    if (!wf.length) continue;
+    html += "<details><summary>" + esc(a.name) + "</summary>" +
+      '<div class="table-wrap"><table><tr><th>窓</th><th>A倍率</th>' +
+      "<th>B倍率</th><th>A最大DD</th><th>B最大DD</th><th>B期末現金</th></tr>" +
+      wf.map(r => "<tr><td>" + esc(r.window) + "（" + esc(r.start_date) +
+        "〜" + esc(r.end_date) + "）</td><td>×" + r.A_multiple.toFixed(2) +
+        "</td><td>×" + r.B_multiple.toFixed(2) + "</td><td>" +
+        r.A_max_dd_pct.toFixed(0) + "%</td><td>" +
+        r.B_max_dd_pct.toFixed(0) + "%</td><td>" +
+        r.B_end_cash.toFixed(1) + "</td></tr>").join("") +
+      "</table></div></details>";
+  }
+
+  // シグナル明細
+  if (signals && signals.signals) {
+    html += "<h3>シグナル明細（B方式・全期間）</h3>";
+    for (const a of cfg.assets) {
+      const sig = signals.signals[a.id] || {};
+      for (const kind of ["weekly", "daily"]) {
+        const rows = sig[kind] || [];
+        if (!rows.length) continue;
+        html += "<details><summary>" + esc(a.name) + "（" +
+          (kind === "weekly" ? "週足近似" : "日次・翌日始値約定") + "、" +
+          rows.length + "件）</summary>" +
+          '<div class="table-wrap"><table><tr><th>発動日</th><th>打</th>' +
+          "<th>経路</th><th>下落率</th><th>最大追加下落</th><th>回復期間</th>" +
+          (kind === "daily" ? "<th>約定日</th>" : "") + "</tr>" +
+          rows.map(r => "<tr><td>" + esc(r.date) + "</td><td>" +
+            esc(r.tranche) + "</td><td>" +
+            esc(r.routes.map(x => ROUTE_LABELS[x] || x).join("・")) +
+            "</td><td>" + fmtPct(r.drawdown_pct) + "</td><td>" +
+            fmtPct(r.max_additional_drawdown_pct) + "</td><td>" +
+            (r.recovery_days == null ? "未回復" : r.recovery_days + "日") +
+            "</td>" + (kind === "daily"
+              ? "<td>" + esc(r.exec_date || "—") + "</td>" : "") +
+            "</tr>").join("") +
+          "</table></div></details>";
+      }
+    }
+  }
+
+  // 突合表
+  html += "<details><summary>エビデンス突合表（期待値と自前計算値）</summary>" +
+    '<div class="table-wrap"><table><tr><th>資産</th><th>項目</th>' +
+    "<th>期待値</th><th>計算値</th><th>差分</th><th>許容差内</th></tr>" +
+    (comp.rows || []).map(r => "<tr><td>" + esc(r.asset) + "</td><td>" +
+      esc(r.item) + "</td><td>" + r.expected + "</td><td>" + r.actual +
+      "</td><td>" + r.diff + "</td><td>" +
+      (r.within_tolerance ? "○" : "×") + "</td></tr>").join("") +
+    "</table></div></details>";
+
+  html += "<h3>検証仕様</h3><ul>" +
+    verification.method_notes.map(n => "<li>" + esc(n) + "</li>").join("") +
+    "</ul>";
+  html += '<p class="note">検証生成日時：' + esc(verification.generated_at) +
+    "／出典：" + esc(verification.source) + "</p>";
+  return html;
+}
+
+function ruleSummaryHtml(cfg) {
+  let html = "<h2>ルール要約</h2><ul>" +
+    "<li>買い増しは「史上最高値（調整後終値）からの下落率」の段階到達で" +
+    "機械的に行う。底を当てる仕組みではなく、入口の損失をならし深い下落で" +
+    "取得価格を改善する保険。</li>" +
+    "<li>エピソード制：調整後終値が過去最高値を厳密に上回ったら発動済み" +
+    "フラグをリセットし新しいエピソードを開始する（同値ではリセットしない）。" +
+    "各打は1局面に1回だけ。各打は独立に発動し、代替経路（VIX／週足RSI）" +
+    "だけでも点灯する。</li>";
+  for (const a of cfg.assets) {
+    const ts = a.tranches.map(t => {
+      let s = t.label + " 下落率" + t.drawdown_pct + "%";
+      if (t.vix_min != null) s += "またはVIX≥" + t.vix_min;
+      if (t.rsi_max != null) s += "または週足RSI≤" + t.rsi_max;
+      s += "（" + fmtFrac(t.fraction) + "）";
+      return s;
+    }).join("／");
+    html += "<li>" + esc(a.name) + "：" + esc(ts) + "</li>";
+  }
+  html += "<li>恐怖指数はVIXのみを条件に使う（VIX≥30単独は検証で棄却済み）。" +
+    "Fear &amp; Greedやプット・コール・レシオは条件に入れない。</li>" +
+    "<li>利確圏アラート：週足RSI≥" + cfg.take_profit.rsi_overheat +
+    "到達後、弱気ダイバージェンス確定後のRSI" + cfg.take_profit.rsi_overheat +
+    "割れで点灯し、RSI" + cfg.take_profit.rsi_release +
+    "未満で解除。扱いは過熱の通知＝新規買い増しの停止であり、" +
+    "機械的売却の合図ではない。</li>" +
+    "<li>資金管理：買い増し枠は最初に一度だけ用意し、新しいエピソードで" +
+    "再設定しない。未投入現金は次のエピソードへ繰り越し、投入済み資金は" +
+    "保有を継続し再利用しない。発動しなかった残資金は無理に投入しない。</li>" +
+    "<li>状態表示のみ。ポジション管理は持たず、保有状況を推測しない。" +
+    "条件の点灯と実際の売買実行は分離する。</li></ul>";
+  html += "<h3>設定変更履歴</h3><ul>" +
+    (cfg.changelog || []).map(c =>
+      "<li>" + esc(c.date) + "：" + esc(c.change) + "</li>").join("") +
+    "</ul>";
+  return html;
+}
+
+async function fetchJson(path) {
+  const res = await fetch(path + "?t=" + Date.now(), { cache: "no-store" });
+  if (!res.ok) throw new Error(path + " HTTP " + res.status);
+  return res.json();
+}
+
+async function loadAndRender() {
+  const app = document.getElementById("app");
+  const note = document.getElementById("refresh-note");
+  let cfg, dashboard, verification = null, signals = null;
+  try {
+    cfg = await fetchJson("config.json");
+    dashboard = await fetchJson("data/dashboard.json");
+  } catch (e) {
+    app.innerHTML = '<div class="error-banner">' +
+      "データを読み込めませんでした（" + esc(e.message) +
+      "）。判定は保留です。推測では補完しません。</div>";
+    return;
+  }
+  try { verification = await fetchJson("data/verification.json"); }
+  catch (e) { verification = null; }
+  try { signals = await fetchJson("data/verification_signals.json"); }
+  catch (e) { signals = null; }
+
+  const now = new Date();
+  const overallStale = staleStatus(dashboard.fetched_at,
+    dashboard.assets.map(a => a.basis_date).filter(Boolean).sort()[0],
+    cfg, now);
+  let html = "";
+  if (overallStale.stale) {
+    html += '<div class="stale-banner">判定保留・データが古い可能性があります（' +
+      esc(overallStale.reasons.join("、")) + "）。取得日時：" +
+      esc(dashboard.fetched_at || "取得できませんでした") + "</div>";
+  }
+  if (dashboard.fetch_failures && dashboard.fetch_failures.length) {
+    html += '<div class="stale-banner">一部データの取得に失敗しています（' +
+      esc(dashboard.fetch_failures.join("、")) +
+      "）。前回値を保持している項目はその旨を表示します。</div>";
+  }
+  html += '<div class="conclusion">' + esc(conclusionText(dashboard)) + "</div>";
+  html += '<p class="muted">出典：' + esc(dashboard.source) +
+    "／データ取得日時：" + esc(dashboard.fetched_at) +
+    "（古いデータ判定：取得日時が" + cfg.stale.fetched_at_hours +
+    "時間以上前［土日除く］、または基準日が" +
+    cfg.stale.basis_calendar_days + "日以上前）</p>";
+  html += "<h2>VIX</h2>" + vixHtml(dashboard, cfg);
+  html += "<h2>運用判定</h2>" +
+    dashboard.assets.map(a => assetCardHtml(a, dashboard, cfg, now)).join("");
+  html += '<p class="note">史上最高値・下落率は調整後終値（配当等を調整した' +
+    "価格系列）の最高値からの下落率であり、市場価格そのものの下落率とは" +
+    "異なります。TOPIXは1348.T（連動ETF）の代理系列で、分配金と取引時間の" +
+    "違いにより本物のTOPIX指数とわずかにずれる可能性があります。" +
+    "数値は出典と基準日を併記し、取れなかった数値は「取得できませんでした」" +
+    "と表示して推測で補いません。過去の成績は将来を保証しません。" +
+    "最大DDを必ず前提に置いてください。</p>";
+  html += verificationHtml(verification, signals, cfg);
+  html += ruleSummaryHtml(cfg);
+  app.innerHTML = html;
+  note.textContent = "最終再取得：" + now.toLocaleString("ja-JP");
+}
+
+document.getElementById("refresh-btn")
+  .addEventListener("click", loadAndRender);
+loadAndRender();
+</script>
+</body>
+</html>
