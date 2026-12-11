@@ -1,0 +1,36 @@
+name: backtest
+
+# 全期間バックテスト検証（手動実行のみ）。
+# 結果は data/verification.json と data/verification_signals.json に保存され、
+# ダッシュボードの検証結果セクションに表示される。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: バックテスト実行
+        run: python3 scripts/backtest.py
+      - name: 検証JSONをコミット
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/verification.json data/verification_signals.json
+          if git diff --cached --quiet; then
+            echo "変更なし"
+          else
+            git commit -m "data: 検証結果更新 $(date -u +%Y-%m-%d)"
+            git push
+          fi
