@@ -1,0 +1,41 @@
+name: daily-batch
+
+# 毎朝7時台（日本時間、米国市場クローズ後）に日次バッチを実行する。
+# cronはUTC指定: JST火〜土07:30 = UTC月〜金22:30。
+# GitHub Actionsの実行遅延・スキップがあり得る前提で、表示側は
+# JSON内の基準日と取得日時を表示して古い場合は明示する。
+# Actions環境からYahoo Financeへの取得が429で制限される場合がある。
+# その場合は前回JSONを保持し、判定は「古いデータ」として表示される。
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-batch
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-compute:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 日次バッチ実行
+        run: python3 scripts/fetch_and_compute.py
+      - name: 生成JSONをコミット
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/dashboard.json data/intermediate/
+          if git diff --cached --quiet; then
+            echo "変更なし"
+          else
+            git commit -m "data: 日次更新 $(date -u +%Y-%m-%d)"
+            git push
+          fi
